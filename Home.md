@@ -20,7 +20,8 @@ single `Zaentrum` custom resource. Chart values map 1:1 onto the CR spec.
 | **Reproduce the public reference demo** (OKD + GitLab CI GitOps) | [Reference demo](reference-demo) |
 | **Ship a change** to a running platform (day-2) | [Updating](updating) |
 | **Fix a broken deploy** | [Troubleshooting](troubleshooting) |
-| **Understand how it fits together** | [Architecture](architecture) |
+| **Extend it with an addon** (or write one) | [Extending zaentrum](extending) |
+| **Understand how it fits together** | [Architecture](architecture) · [Decision records](adr) |
 
 Start with [Prerequisites](prerequisites) regardless of path.
 

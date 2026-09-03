@@ -1,13 +1,27 @@
 ### Zaentrum docs
 
 - [Home](Home)
+
+**Run it**
 - [Prerequisites](prerequisites)
 - [Self-hosting](self-hosting)
 - [Operator & CR reference](operator)
 - [Reference demo](reference-demo)
 - [Updating](updating)
 - [Troubleshooting](troubleshooting)
+
+**Extend it**
+- [Addons — overview](extending)
+- [UI slots](extending-slots)
+- [Hosted consoles](extending-console)
+- [Catalog ingest](extending-ingest)
+- [Event bus](extending-events)
+- [Addon identity](extending-identity)
+- [Installing addons](extending-installing)
+
+**Understand it**
 - [Architecture](architecture)
+- [Decision records (ADRs)](adr)
 
 ---
 _Generated from [`docs/`](https://github.com/zaentrum/zaentrum/tree/main/docs) — edit there, not here._
