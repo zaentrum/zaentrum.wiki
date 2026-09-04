@@ -18,6 +18,7 @@
 - [Event bus](extending-events)
 - [Addon identity](extending-identity)
 - [Installing addons](extending-installing)
+- [The CLI contract (zae)](extending-cli)
 
 **Understand it**
 - [Architecture](architecture)
