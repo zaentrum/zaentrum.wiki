@@ -19,6 +19,7 @@ why), Consequences (what got better, what it costs, and **what it rules out**
 | [0006](adr-0006-operator-owned-runtime) | Polyrepo + a front-door repo that pins releases + an operator that owns the runtime |
 | [0007](adr-0007-identity-modes) | Three identity modes on one CR field: bundled, broker, external |
 | [0008](adr-0008-single-origin-deployment-profiles) | Deployment profiles set routing and the OIDC issuer together; single-origin path routing is the LAN default |
+| [0009](adr-0009-pull-based-addon-installation) | Addons are installed by pulling their manifest; the platform creates their UI, owned by key — no addon identity needed to appear |
 
 ## Adding one
 
