@@ -24,7 +24,7 @@
 - [Overview](library)
 - [manifest.json](library-manifest)
 - [metadata.json](library-metadata)
-- [Versions, audio, subtitles](library-versions)
+- [Versions, audio, subtitles & quality](library-versions)
 - [Migrating a library](library-migrating)
 
 **Understand it**
