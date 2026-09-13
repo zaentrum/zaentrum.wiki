@@ -20,6 +20,13 @@
 - [Installing addons](extending-installing)
 - [The CLI contract (zae)](extending-cli)
 
+**The library format**
+- [Overview](library)
+- [manifest.json](library-manifest)
+- [metadata.json](library-metadata)
+- [Versions, audio & quality](library-versions)
+- [Migrating a library](library-migrating)
+
 **Understand it**
 - [Architecture](architecture)
 - [Decision records (ADRs)](adr)

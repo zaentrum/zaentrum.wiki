@@ -22,6 +22,7 @@ single `Zaentrum` custom resource. Chart values map 1:1 onto the CR spec.
 | **Fix a broken deploy** | [Troubleshooting](troubleshooting) |
 | **Extend it with an addon** (or write one) | [Extending zaentrum](extending) |
 | **Understand how it fits together** | [Architecture](architecture) · [Decision records](adr) |
+| **Understand how the library is kept on storage** (manifest, metadata, versions) | [The library format](library) |
 
 Start with [Prerequisites](prerequisites) regardless of path.
 
