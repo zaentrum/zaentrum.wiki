@@ -18,7 +18,7 @@ or releasing the portal.
    places several entry points into it instead. (An admin can still register
    apps by hand under settings → apps.)
 2. The portal serves `/portal/app/{key}` and reverse-proxies
-   `/api/apps/{key}/*` to the proxy url. The proxy is deliberately the front
+   `/api/portal/apps/{key}/*` to the proxy url. The proxy is deliberately the front
    door: a browser cannot attach a bearer token to a module `import()`, and the
    proxy also guards against SSRF by only accepting in-cluster targets.
 3. The shell fetches the addon's federated bundle **through that proxy**, mounts
@@ -48,7 +48,7 @@ The host renders:
 ```
 
 - `apiBase` — the base URL for your own API **through the portal proxy**
-  (`/api/apps/{key}`). Call your backend via this base and every request
+  (`/api/portal/apps/{key}/`). Call your backend via this base and every request
   carries the user's bearer.
 - `token` — the current access token, when you need it directly (e.g. an SSE
   fetch-stream).
@@ -62,6 +62,30 @@ broken remote degrades to an error card rather than taking the shell down.
 > (`zaentrum-portal/src/apps/AppHost.tsx`) and this page. A versioned,
 > importable types package is roadmap; until then, treat this page as the
 > contract and expect it to change only with a note in the release notes.
+
+## The console is where configuration is edited
+
+An addon's settings are edited in its own console, never in the portal — the
+addon stores them, validates them and keeps its secrets
+([configuration](extending-configuration)). The portal's part is to say what is
+missing and send the admin to the right view:
+
+- When the manifest declares [`setup`](extending-cli#components-and-setup),
+  settings → addons shows a checklist per addon, and each section's
+  **configure** opens `/portal/app/{key}{target}`. Every section `target` must
+  therefore be a view your console routes — the same rule as a tile target —
+  and it should land on exactly the form that section is about, not on a
+  landing page.
+- The console mounts there with the same host props as anywhere else. Nothing
+  about setup is passed in: the view loads its state from your API through
+  `apiBase`, like every other view.
+- Settings views are admin views. Hide them from non-admins if you like, but
+  the API is what enforces the role.
+- Secret inputs are write-only: `type="password"`, never prefilled, cleared
+  after save, with a *stored* badge when a value is set.
+
+After a save, the checklist reflects the change the next time settings →
+addons asks the addon's setup endpoint; the portal holds no state to update.
 
 ## Worked example
 
