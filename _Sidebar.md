@@ -18,6 +18,7 @@
 - [Event bus](extending-events)
 - [Addon identity](extending-identity)
 - [Installing addons](extending-installing)
+- [Addon charts](extending-charts)
 - [Addon configuration](extending-configuration)
 - [The CLI contract (zae)](extending-cli)
 

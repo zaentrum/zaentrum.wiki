@@ -10,6 +10,25 @@ consists of, all owned by the addon's key. Removing the addon deletes
 everything by that key. The core learns nothing about the addon except what
 the manifest said.
 
+There are two ways to get an addon's containers running, and the install is
+the same once they run:
+
+| | From a chart | From an address |
+|---|---|---|
+| Who deploys the containers | The platform's operator, from the addon's Helm chart, after an admin confirms its plan | You, through your own deployment channel |
+| How | Settings → addons → **+**, or `zae addon add` — see [addon charts](extending-charts) | Step 1 below, then install by the primary's address — step 2 |
+| Remove | Deletes the containers too | Leaves them for you to delete |
+
+For a chart addon, portal-api runs the install below by itself once the addon
+is Ready ([ADR-0011](adr-0011-addon-charts-installed-by-the-operator)),
+provided the chart's name — the addon's name — is the manifest's `service`.
+One key is one addon: a chart addon and an addon installed from an address
+cannot share it, and each install path answers `409` while the other holds it
+(see [moving an addon to its chart](#moving-an-addon-from-its-address-to-its-chart)).
+This page describes the install from an address and everything both ways
+share: what the platform creates from the manifest, what install refuses, and
+what settings → addons shows.
+
 ```mermaid
 sequenceDiagram
     participant Admin
@@ -29,8 +48,8 @@ Two steps, and the second one is a click. An addon is often several
 containers — one **primary** that serves the manifest and the console, plus
 the components it declares — and all of them are deployed in step 1 the way
 you deploy anything else. The portal shows them and whether the addon is
-configured ([ADR-0010](adr-0010-addon-component-groups-and-setup)); it
-never deploys them.
+configured ([ADR-0010](adr-0010-addon-component-groups-and-setup)); for
+an addon installed from an address, it never deploys them.
 
 ## 1. Deploy the components
 
@@ -197,6 +216,8 @@ case below says otherwise:
   the check does not apply.
 - **A component's workload belongs to another addon.** One workload, one
   owner: two installed manifests cannot both declare it.
+- **The key belongs to a chart addon.** An addon the platform installs from a
+  chart is upgraded and reconfigured as a chart addon, never over by address.
 
 ### What settings → addons shows
 
@@ -219,6 +240,11 @@ e.g. *2/2 running*) and its **setup** state. Expanding the row shows:
 `GET /api/portal/addons` returns the same: `version`, `components` with
 `phase`, `ready`, `desired`, `restarts` and `reason` (`null` when not
 deployed), `setup`, and `refreshAvailable`.
+
+A chart addon's row also shows its chart and version and the phase of its
+`ZaentrumAddon`, with **upgrade**, **values** and **remove**
+([addon charts](extending-charts#4-installing-from-settings)); the list adds
+`chart`, `phase` and `suspended` for it.
 
 Addons installed before component groups existed are listed with one implicit
 primary at their address. **refresh** reads what their manifest declares now.
@@ -256,7 +282,13 @@ the space the admin picked at install.
 
 ## Upgrades
 
-Deploy the new version through your channel first, then refresh. The portal
+A chart addon is upgraded through its chart: a new version, planned with its
+changes, then installed ([addon charts](extending-charts#7-upgrades-and-removal)).
+The refresh below then runs by itself, because portal-api installs a Ready
+chart addon again whenever its manifest changes.
+
+For an addon installed from an address, deploy the new version through your
+channel first, then refresh. The portal
 keeps the manifest it installed from; when the descriptor CLI discovery last
 read from the addon differs — the normal state shortly after a deploy that
 changed it — the addon's row shows **refresh available**.
@@ -269,7 +301,13 @@ every discovery.
 
 ## Uninstall
 
-Subtraction, in order:
+A chart addon goes in one step: settings → addons → **remove**, or
+`zae addon remove`, deletes its `ZaentrumAddon`, everything the chart applied,
+its values Secrets and generated values, and the registry rows — or, with
+*keep values*, keeps both Secrets for a later install
+([addon charts](extending-charts#7-upgrades-and-removal)).
+
+For an addon installed from an address, subtraction, in order:
 
 1. Settings → addons → **remove** (or `DELETE /api/portal/addons/<key>`):
    deletes the slot rows, every tile the addon owns, the addon record with its
@@ -287,18 +325,50 @@ Subtraction, in order:
 3. Drop its database if you are done with the data. The addon's configuration
    lives there, and nowhere else.
 
+## Moving an addon from its address to its chart
+
+An addon deployed through your channel and installed from its address can
+become a chart addon once it ships a chart. The two cannot hold the same key,
+and the operator never takes over a Deployment or Service it did not create,
+so the move is a removal and an install, with a gap while the chart's
+workloads start:
+
+1. **Collect the inputs.** What the running deployment gets from your channel —
+   a database address, the key that encrypts the addon's settings — becomes the
+   chart's inputs. Give an existing encryption key as a secret input rather
+   than letting the operator generate a new one: data encrypted with the old
+   key could not be read with a new one.
+2. **Check the name.** The chart's name must be the manifest's `service` —
+   the key the addon is registered under now.
+3. **Remove the address install** in settings → addons. Its registry rows go;
+   its workloads keep running.
+4. **Add the chart** under that name — settings → addons → **+**, or
+   `zae addon add` — with the inputs from step 1, and read the plan. It lists
+   every object the old workloads still hold as *already exists and is not
+   owned by this addon*.
+5. **Delete the old workloads** and the addon's other objects through the
+   channel that deployed them; the `zaentrum.io/addon` label finds them. The
+   next plan is clean.
+6. **Install.** The portal registers the addon again once it is Ready.
+
+The addon's database and the configuration in it stay where they are when the
+chart points at the same database; tiles, slot rows and the setup checklist
+come back from the same manifest.
+
 ## Where this is going
 
-> 🧭 Declarative install — an `addons` entry on the `Zaentrum` CR that the
-> operator reconciles like everything else — is roadmap. It will call the
-> same endpoint this page describes, so nothing an addon declares today
-> changes when it lands.
+> 🔶 Platform-managed deploys are decided and being built: the operator
+> installs an addon's Helm chart from one `ZaentrumAddon` resource per addon,
+> after an admin confirms the plan, and portal-api runs the install on this
+> page once the addon is Ready
+> ([ADR-0011](adr-0011-addon-charts-installed-by-the-operator)).
+> [Addon charts](extending-charts) is the contract. Components and setup stay as
+> they are.
 
-> 🧭 Platform-managed deploys are conditional, not scheduled. If the platform
-> ever deploys addon workloads itself, it will be one namespaced custom
-> resource per addon, reconciled by the operator — not the portal creating
-> Deployments ([ADR-0010](adr-0010-addon-component-groups-and-setup)).
-> Components and setup stay as they are.
+> 🔶 A declarative install is a committed `ZaentrumAddon` and its values
+> Secret ([addon charts](extending-charts#6-gitops-committing-the-resource)), one
+> resource per addon rather than a list on the `Zaentrum` CR. It arrives with
+> addon charts.
 
 The runtime write API on `/api/portal/extensions` remains for addons that
 change their contributions **while running** (see [identity](extending-identity)).

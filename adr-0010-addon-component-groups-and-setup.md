@@ -1,6 +1,6 @@
 # ADR-0010: Addons are component groups that own their configuration
 
-**Status:** Accepted (2026-09-14) · amends [ADR-0009](adr-0009-pull-based-addon-installation)
+**Status:** Accepted (2026-09-14) · amends [ADR-0009](adr-0009-pull-based-addon-installation) · amended by [ADR-0011](adr-0011-addon-charts-installed-by-the-operator) (the addon's chart, not the installer's deployment channel, deploys the components)
 
 ## Context
 
