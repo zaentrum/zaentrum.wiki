@@ -2,8 +2,9 @@
 
 [`zae`](https://github.com/zaentrum/zae) is the zaentrum CLI. Its design rule:
 **the binary compiles in no service names.** A static core (doctor, preflight,
-[installing addons](#installing-addons-zae-addon)) works when the platform
-cannot speak for itself; everything else is a surface the instance
+[installing addons](#installing-addons-zae-addon),
+[driving the platform](#driving-the-platform-zae-platform)) works when the
+platform cannot speak for itself; everything else is a surface the instance
 *declares*. Installing an addon extends the CLI on that instance; uninstalling
 it leaves no trace.
 
@@ -473,6 +474,158 @@ What makes it safe to script:
   `ZaentrumAddon` resource; `4` the instance could not be reached; `5` the
   bearer is missing or lacks the admin role; `130` or `143` interrupted.
 
+## Driving the platform: `zae platform`
+
+The platform's own version is what every declared command runs on top of, so
+no declared command can change it: `zae platform` is part of the static core
+too. It drives the portal's **operator console** — the admin API behind
+settings → instances — with the caller's admin bearer, and it changes exactly
+what the console changes: the operator's own resource, and the replica count
+or rollout of one workload.
+
+```sh
+zae login --url https://media.example.org
+zae platform status --url https://media.example.org
+zae platform update --apply --wait --url https://media.example.org
+```
+
+```
+$ zae platform status --url https://media.example.org
+https://media.example.org — the platform
+  version      1.4.0 — pinned
+  channel      stable
+  update mode  manual — an update is applied when someone asks for it
+  phase        Ready
+  running      1.4.0
+  update       1.5.0 available — apply it with: zae platform update --apply --url https://media.example.org
+  host         media.example.org
+
+NAME            GROUP          IMAGE                READY  PHASE     REASON
+chino-api       platform       1.4.0                2/2    ready     -
+katalog-api     platform       sha256:aaaaaaaaaaaa  0/1    degraded  ImagePullBackOff
+postgres        platform       16                   1/1    ready     -
+example-worker  addon:example  2.0.0                1/1    ready     -
+leftover        other          latest               1/1    ready     -
+
+Not covered here: the operator's own controller image. …
+
+$ zae platform update --apply --wait --url https://media.example.org
+https://media.example.org — the platform
+  version      1.4.0 → 1.5.0
+  rolls        3 workloads the operator manages
+apply this to https://media.example.org? [y/N] y
+waiting for the platform to report 1.5.0, and every workload the operator manages to be ready (timeout 10m)
+  Reconciling  1.4.0 · 2/3 ready — the operator has not reconciled this change yet (at 7, waiting for 8); waiting for 1.5.0
+  Reconciling  1.5.0 · 2/3 ready — katalog-api 0/1 progressing
+  Ready        1.5.0 · 3/3 ready
+the platform reports 1.5.0, and every workload the operator manages is ready
+```
+
+| Command | Does |
+|---|---|
+| `zae platform status --url …` | The version the platform is pinned to — or that nothing is pinned and it follows a channel — the channel, the update mode, the phase, the version it reports running, and whether an update is offered; then every workload it can see, grouped: what the operator renders first, addons after them, and whatever neither claims last |
+| `zae platform update --url …` | Changes what the platform asks for: `--version V` pins an image tag (`--version latest` follows the channel again), `--channel C` picks the release train, `--mode auto\|manual` decides whether the operator applies in-channel updates by itself, `--apply` pins the update it has already discovered |
+| `zae platform restart <workload> --url …` | Rolls one workload |
+| `zae platform scale <workload> <replicas> --url …` | Sets one workload's replica count |
+
+| Flag | Meaning |
+|---|---|
+| `--version`, `--channel`, `--mode` | What the operator's resource should say. Only what is passed is sent; `--version ""` takes the pin off |
+| `--apply` | Pin the platform to the update the operator discovered — `status.availableUpdate`. It takes no version of its own |
+| `--yes` | Do it without asking |
+| `--wait`, `--timeout` | Follow the rollout; each wait lasts at most `--timeout`, default `10m` |
+| `--json` | Print the portal's own answer, unchanged (`status`) |
+
+The three columns of the workload table that are not obvious: **GROUP** is how
+an administrator has to reason about the workload — `platform` (the operator
+renders it, so a platform update rolls it), `addon:<key>` (its own repo, its
+own lifecycle, its own version) and `other` (running here, claimed by neither,
+which is exactly why it is worth seeing); **IMAGE** is the tag, or the head of
+the digest when the reference is pinned by digest; **REASON** is the cluster's
+own words for why a workload is not healthy, because "degraded" is not
+actionable and *cannot pull the image* is.
+
+### How a wait is exact
+
+A restart on the demo once reported *ready* eight seconds after it was asked
+for, while the pod that was ready was the one from **before** it. Nothing was
+lying: `readyReplicas`, `updatedReplicas` and `availableReplicas` describe
+whatever pods exist, and for the first seconds of a rollout those are the
+previous ones — every field true, the conclusion false. It is the same
+mechanism that hid a 36-hour outage behind a green *ready* badge, one layer
+down.
+
+So the console reports, and every write returns, what Kubernetes itself uses
+to answer the question:
+
+| Field | On | Means |
+|---|---|---|
+| `generation` | each workload, and the operator's resource | how many times the spec has changed |
+| `observedGeneration` | the same two | which of those the controller has acted on |
+| `restartedAt` | each workload | the rollout-restart stamp, `""` when there is none |
+
+`POST …/instances/{name}/{scale,restart}` answers `200` with
+`{"name", "generation", "restartedAt"}`, and `PATCH /operator` and
+`POST /operator/apply-update` answer `200` with `{"version", "generation"}` —
+the generation *that write* produced. `zae platform … --wait` then waits until:
+
+- **restart** — the workload's `observedGeneration` has reached that
+  generation, its `restartedAt` has moved off the one from before, and then
+  `updatedReplicas == desiredReplicas` with ready and available at or above it;
+- **scale** — the same gate, plus the replica count that was asked for;
+- **update** — the operator has reconciled the resource generation the write
+  made, reports the new version as `currentVersion`, and every workload it
+  manages has settled the same way.
+
+Two further contract points, both about telling states apart that used to look
+alike. A workload the namespace does not run answers `404`, not `400`: absent
+and refused need opposite reactions, and only one of them means *fix the name*
+(a protected workload keeps its `400` and its reason). And `apply-update`
+accepts an optional `{"version": "…"}` — the update the caller decided on — and
+answers `409` when the operator has discovered another one since, naming what
+is on the shelf now.
+
+Against a portal-api that predates these fields, `zae` keeps working: the wait
+falls back to the readiness gate it had before, and says so in one line. That
+line matters more than the fallback — a wait that quietly gets weaker is how
+the original bug stayed invisible.
+
+### What `zae platform` does not cover
+
+**The operator's own controller image.** The controller runs in
+`zaentrum-operator-system`, outside the namespace the portal administers and
+outside its permissions, so `zae` can neither read nor change the version of
+the controller itself. Updating the controller means applying its install
+bundle — or going through OLM, on a cluster that installs it that way; see
+[running with the operator](operator#updating-from-the-command-line).
+`zae platform` updates the platform that controller *deploys*, which is the
+other half of the same job and the half that happens far more often.
+
+What makes it safe to script:
+
+- **The change is printed before it is made,** and `update`, `restart` and
+  `scale` ask on stdin. Without a terminal there they need `--yes` and exit
+  `2` before anything is written.
+- **`--apply` refuses to race a channel change.** The update on the shelf was
+  discovered on the channel the platform follows *now*, so `--apply --channel C`
+  is a usage error, and so is `--apply --version V`: pinning what was found and
+  pinning what you name are two different instructions. When nothing has been
+  discovered, `--apply` says so and writes nothing. The request also carries
+  the version zae showed you, so an update that moved in between is refused by
+  the platform (`409` → exit `1`) rather than applied.
+- **Protected workloads are refused by the platform.** The stateful services it
+  keeps out of reach are refused by the API, in the API's own words, and zae
+  prints that reason and exits `1`. The rule lives on one side only.
+- **`--wait` follows the rollout the write produced,** and exits `1` on timeout
+  naming what was still not ready. See
+  [how a wait is exact](#how-a-wait-is-exact).
+- **Exit codes** are the contract above: `0` done; `1` the platform refused it,
+  the change was declined, or it was not ready within `--timeout`; `2` usage;
+  `3` this instance has no operator console — portal-api is not running where
+  it can manage workloads, or there is no operator resource — or no workload
+  has that name; `4` the instance could not be reached; `5` the bearer is
+  missing or lacks the admin role.
+
 ## Rules for a good descriptor
 
 - **Declare only what is routed.** Put the drift-killer in your tests:
@@ -498,6 +651,7 @@ What makes it safe to script:
 | `zae discover` / doctor integration | ✅ shipped in zae v0.1 |
 | Executing discovered commands + the exit-code contract + `zae require` | ✅ zae v0.2 |
 | `zae addon add`, `list`, `status`, `upgrade`, `remove` | 🔶 built in zae against the [addon chart](extending-charts) API; needs a portal-api and operator that ship it |
+| `zae platform status`, `update`, `restart`, `scale` | 🔶 built in zae against the portal's operator console; needs an operator-managed instance. The controller's own image stays out of scope — that is its [install bundle](operator#install) |
 | `auth` in the discovery document (`PORTAL_CLI_CLIENT_ID`) | ✅ shipped in portal-api |
 | `zae login`, `logout`, `whoami` (device grant with PKCE, refresh, per-instance sessions) | 🔶 built in zae; needs a portal-api that advertises `auth` and the [operator-created client](#what-an-operator-must-configure) |
 | Registered checks executed by doctor | 🧭 next, now that login exists (the portal will not expose in-cluster check endpoints unauthenticated) |
