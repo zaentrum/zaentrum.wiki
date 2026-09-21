@@ -28,6 +28,7 @@
 - [metadata.json](library-metadata)
 - [Versions, audio, subtitles & quality](library-versions)
 - [Migrating a library](library-migrating)
+- [Database first, storage as the record](library-record)
 
 **Understand it**
 - [Architecture](architecture)
