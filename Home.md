@@ -19,6 +19,7 @@ single `Zaentrum` custom resource. Chart values map 1:1 onto the CR spec.
 | **Understand / reference every `Zaentrum` CR field** | [Operator & CR reference](operator) |
 | **Reproduce the public reference demo** (OKD + GitLab CI GitOps) | [Reference demo](reference-demo) |
 | **Ship a change** to a running platform (day-2) | [Updating](updating) |
+| **Update the operator's own controller** (OLM, install manifest, appliance) | [Updating the operator](updating-the-operator) |
 | **Fix a broken deploy** | [Troubleshooting](troubleshooting) |
 | **Extend it with an addon** (or write one) | [Extending zaentrum](extending) |
 | **Understand how it fits together** | [Architecture](architecture) · [Decision records](adr) |

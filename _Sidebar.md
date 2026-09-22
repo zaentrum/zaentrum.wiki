@@ -8,6 +8,7 @@
 - [Operator & CR reference](operator)
 - [Reference demo](reference-demo)
 - [Updating](updating)
+- [Updating the operator](updating-the-operator)
 - [Troubleshooting](troubleshooting)
 
 **Extend it**
