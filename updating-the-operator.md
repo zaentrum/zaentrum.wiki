@@ -58,6 +58,10 @@ https://media.example.org — the operator's controller
 Updated outside the platform: approve the update in its OLM subscription.
 ```
 
+The example shows tagged releases; none is published yet. Today a manifest
+install reports its `sha-<commit>` tag and the appliance `latest`, and both
+channels point at `latest`.
+
 `zae platform status` ends with the same section, and `--json` on either prints
 what the portal reported, for a script. An instance whose operator predates the
 field says so and `zae platform controller` exits `3` — *not offered by this
@@ -144,20 +148,27 @@ previous manifest. The reference demo does exactly this — see
 ### 3. The appliance
 
 The [appliance](self-hosting#a-one-command-appliance) bakes the operator
-install into its image and k3s applies it on boot, so the controller version is
-a property of the appliance image. Its update *is* the controller's update:
+install — the CRDs, the cluster RBAC and the controller Deployment — into its
+image, and k3s applies it on boot. Two things follow, today:
 
-```sh
-docker pull ghcr.io/zaentrum/appliance:latest
-docker rm -f zaentrum
-docker run -d --privileged --name zaentrum -p 8080:80 \
-  -v zaentrum-data:/var/lib/rancher/k3s/storage \
-  ghcr.io/zaentrum/appliance:latest
-```
-
-Keep the storage volume across the replacement (as above) and the platform's
-data survives; the new container brings a new controller with it. There is
-nothing separate to update inside it.
+- **The controller runs the floating `ghcr.io/zaentrum/operator:latest`.** It
+  moves to a newer build whenever its pod restarts and pulls the tag again,
+  while the CRDs and RBAC stay the ones the appliance image was built with —
+  so a CR field newer than the image, `spec.storage.postgres` on an appliance
+  from before the bundled Postgres had a claim, is not in its CRDs;
+  `status.controller` reports its version as `latest`.
+- **A new appliance image means a new container.** Started with the
+  [front door's command](self-hosting#a-one-command-appliance), a new
+  container is a new, empty platform: `docker rm` and `docker run` start a new
+  cluster, and the platform's data does not carry over — not even with a
+  volume at k3s's storage path. Started with the whole k3s state on a named
+  volume and a fixed host name, a container re-created from a newer image finds
+  its cluster and data again ([persistence](self-hosting#persistence)), but
+  the volume keeps the operator install the first container brought, its CRDs
+  included, until a newer one is copied into it before the re-creation — the
+  operator repo's
+  [appliance README](https://github.com/zaentrum/zaentrum-operator/blob/main/deploy/allinone/README.md#persistence)
+  shows the copy.
 
 ## What a controller update carries with it
 

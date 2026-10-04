@@ -17,8 +17,8 @@ why), Consequences (what got better, what it costs, and **what it rules out**
 | [0004](adr-0004-per-product-streaming-origins) | Streaming origins are per-product, not one shared streamer |
 | [0005](adr-0005-kafka-event-bus-and-schema-contracts) | Stage handoffs are Kafka events under a tenant prefix; schemas are published contracts |
 | [0006](adr-0006-operator-owned-runtime) | Polyrepo + a front-door repo that pins releases + an operator that owns the runtime |
-| [0007](adr-0007-identity-modes) | Three identity modes on one CR field: bundled, broker, external |
-| [0008](adr-0008-single-origin-deployment-profiles) | Deployment profiles set routing and the OIDC issuer together; single-origin path routing is the LAN default |
+| [0007](adr-0007-identity-modes) | Three identity modes on one CR field: bundled, broker, external — `broker` is not built yet |
+| [0008](adr-0008-single-origin-deployment-profiles) | Deployment profiles set routing and the OIDC issuer together; single-origin path routing is the LAN default — not built, and its plain-http profiles cannot sign in |
 | [0009](adr-0009-pull-based-addon-installation) | Addons are installed by pulling their manifest; the platform creates their UI, owned by key — no addon identity needed to appear |
 | [0010](adr-0010-addon-component-groups-and-setup) | An addon is a group of components with one primary; it owns its configuration, the platform shows component and setup state and links to where it is edited |
 | [0011](adr-0011-addon-charts-installed-by-the-operator) | Addons are standard Helm charts the operator installs from one `ZaentrumAddon` per addon, planned and checked against guardrails before anything applies — no package format of our own, no GitOps controller required |

@@ -30,7 +30,11 @@ control loop: it reconciles on CR changes and on a resync interval, keeps the
 declared replica counts (a raw `Deployment` edit is reverted on the next pass),
 and — with `spec.update.mode: auto` — tracks the configured release `channel`
 and rolls new in-channel image tags itself, surfacing the next version on
-`status.availableUpdate` before it applies it.
+`status.availableUpdate` before it applies it. **Both channels point at `latest`
+today**, so there is no other tag to move to yet. What does move an install on
+`spec.version: latest` is digest pinning: on every reconcile the operator
+resolves each `ghcr.io/zaentrum/*` image to the digest its tag points at, so a
+newly published image changes the rendered spec and rolls on its own.
 
 > **A chart change is not a live change.** The chart ships *inside* the operator
 > image. Editing `operator/platform/chart/**` has no effect until the operator
@@ -39,8 +43,9 @@ and rolls new in-channel image tags itself, surfacing the next version on
 The same CR is the unit of configuration in every deploy topology — the
 all-in-one appliance, self-host on your own cluster (see
 [self-hosting.md](self-hosting)), and the reference demo (see
-[reference-demo.md](reference-demo)). `/manage` reads and writes this CR
-through the operator.
+[reference-demo.md](reference-demo)). The portal's operator console
+(`/portal/operator`) and the [`zae`](#updating-from-the-command-line) CLI read and
+write this CR.
 
 ## Install
 
@@ -50,8 +55,14 @@ namespace. This is a one-time, **cluster-admin bootstrap** step (see
 [prerequisites.md](prerequisites) for cluster requirements).
 
 ```bash
-oc apply -f deploy/operator-install.yaml
+oc apply -f https://raw.githubusercontent.com/zaentrum/zaentrum-operator/main/deploy/operator-install.yaml
 ```
+
+(`kubectl apply -f` the same URL on a plain Kubernetes cluster.) The manifest pins the
+controller to an immutable `ghcr.io/zaentrum/operator:sha-<commit>` image, so an install is
+reproducible and rolling back is applying the previous manifest. On OpenShift or any OLM
+cluster, the OLM bundle is the alternative — see
+[the bundle](https://github.com/zaentrum/zaentrum-operator/tree/main/operator/bundle).
 
 This creates, from [`deploy/operator-install.yaml`](https://github.com/zaentrum/zaentrum-operator/blob/main/deploy/operator-install.yaml):
 
@@ -94,7 +105,7 @@ them unset.
 | Field | Type | Default | Meaning |
 |---|---|---|---|
 | `spec.version` | string | `latest` | Image tag applied to **every** `ghcr.io/zaentrum/*` image. |
-| `spec.channel` | enum `stable` \| `edge` | `stable` | Release train consulted by auto-update. |
+| `spec.channel` | enum `stable` \| `edge` | `stable` | Release train consulted by auto-update. Both point at `latest` today. |
 | `spec.hostname` | string | `zaentrum.localhost` | The single public host: OIDC issuer host + ingress/route host + Keycloak `KC_HOSTNAME`. |
 | `spec.partOf` | string | the namespace | `app.kubernetes.io/part-of` label value on all workloads. |
 | `spec.imagePullSecrets` | []string | `[]` | Pull secret names added to every workload (private registries; empty for public ghcr). |
@@ -104,12 +115,35 @@ them unset.
 
 | Field | Type | Default | Meaning |
 |---|---|---|---|
-| `identity.mode` | enum `bundled` \| `external` | `bundled` | `bundled` ships in-cluster Keycloak + the `zaentrum` realm import; `external` federates and does not render Keycloak. |
-| `identity.issuer` | string | — | Explicit public issuer URL. Empty in bundled mode → derived as `<scheme>://<hostname>/auth/realms/zaentrum`. |
-| `identity.issuerScheme` | enum `http` \| `https` | `http` | Scheme of the derived issuer + Keycloak `KC_HOSTNAME`. Use `https` when TLS is terminated at the edge. |
+| `identity.mode` | enum `bundled` \| `external` | `bundled` | `bundled` ships in-cluster Keycloak + the `zaentrum` realm import; `external` uses your own OIDC provider — services validate its tokens directly — and does not render Keycloak. The CRD accepts no other value: `broker` ([ADR-0007](adr-0007-identity-modes)) is not built. |
+| `identity.issuer` | string | — | Explicit public issuer URL. Empty → derived as `<scheme>://<hostname>/auth/realms/zaentrum`, in `external` mode too (it is not rejected), so set it there. |
+| `identity.issuerScheme` | enum `http` \| `https` | `http` | Scheme of the derived issuer + Keycloak `KC_HOSTNAME`. Use `https` when TLS is terminated at the edge — needed for any host but a `localhost` name, where plain http cannot sign in. |
 | `identity.clientId` | string | `chino-web` | Public OIDC client id the web SPA authenticates as. |
 | `identity.audience` | string | `chino` | Expected token audience services validate against. |
 | `identity.loginTheme` | string | — (Keycloak default) | Bundled Keycloak login theme name (the demo uses `zaentrum`). |
+| `identity.exposeAdminConsole` | bool | `false` | Publish the bundled Keycloak's admin console and admin API on the public host, under `/auth/admin` (the Ingress or Routes then send `/auth` whole to Keycloak). Off: the public host routes only what people sign in through — `/auth/realms` (the login and account pages, the OIDC endpoints) and `/auth/resources` — and the console answers only through a port-forward, at `http://localhost:8080/auth/admin/` after `kubectl port-forward svc/keycloak 8080:80` ([the admin console](self-hosting#the-admin-console)). |
+
+#### Sign-in redirects
+
+With bundled identity, a sign-in returns only to the platform's own origins, derived
+from `hostname` and the routing: the public URL — with plain `http` beside it where
+OpenShift Routes serve the host, and `https://<routing.hosts.chino>` for `chino-web` in
+subdomains routing. `chino-web` returns to `<origin>/auth/callback`; the portal and the
+catalog consoles (`zaentrum-web`) to `<origin>/portal/`, `/katalog/` and
+`/katalog-manage/`, each followed by `auth/callback`; the phone and tablet app to its own
+scheme; the TV app signs in with the device grant, and `zae` keeps its loopback
+redirects. Web origins are those origins; signed out, `chino-web` returns to the bare
+origin, the portal and the consoles to their base paths.
+
+A new realm imports those lists. On a realm that exists the operator runs a realm Job
+(`zaentrum-realm-<suffix>`) that writes exactly those lists into these clients whenever
+they change, and once a day besides; it changes nothing else of a client and no other
+client, and the `RealmConfigured` condition reports its last run. So the wildcard (`*`)
+redirect URIs and web origins an earlier import gave `zaentrum-web`, `chino-web` and
+`chino-mobile` are replaced — and so is a redirect added to these clients by hand. A
+client served from any other address needs a client of its own in the realm, made in the
+[admin console](self-hosting#the-admin-console), with the audience the services
+validate (`identity.audience`).
 
 ### `spec.features`
 
@@ -128,6 +162,10 @@ them unset.
 | `storage.provisionMedia` | \*bool | `true` | Whether the chart creates the `media` PVC. Set `false` when an external PV backs it (e.g. an NFS export). |
 | `storage.kafkaPvc` | string | `""` | Name of a **pre-created** PVC to back the bundled Kafka log dir so **topics survive a pod restart/reschedule**. Empty → ephemeral `emptyDir`. |
 | `storage.kafkaNode` | string | `""` | Pin the bundled Kafka broker to a node (`kubernetes.io/hostname`). Required when `kafkaPvc` is a node-local volume. Empty → unpinned. |
+| `storage.postgres.size` | quantity | `10Gi` | Size of the claim made for the bundled Postgres (`databases.mode` `perApp` or `single`), `postgres-data`, `ReadWriteOnce`. |
+| `storage.postgres.className` | string | `storage.className`, else cluster default | StorageClass of that claim. |
+| `storage.postgres.claimName` | string | `""` | An existing PersistentVolumeClaim to keep the data on instead; none is created then. |
+| `storage.postgres.migrate` | bool | `false` | Move a database that lives anywhere else — on the `emptyDir` an install from before the claim runs on, or on another claim — onto the claim: a Job copies every database into it from the running Postgres, and only once the copy has succeeded does the Postgres switch over. Without it the operator never moves the database, since a Postgres started on a new volume starts empty. |
 
 > Bundled Kafka defaults to `emptyDir`, so **topics are lost on a broker
 > restart** unless `storage.kafkaPvc` is set. Topics auto-create and
@@ -135,6 +173,20 @@ them unset.
 > setting `kafkaPvc` (+ `kafkaNode` for node-local volumes) makes it durable.
 > Switching an existing broker from `emptyDir` to a PVC is a known trap — see
 > [troubleshooting.md](troubleshooting).
+
+> The bundled Postgres of a **new install** starts on its claim, so users, watch
+> state and the catalog outlive the pod. Where its data is, though, is read from
+> the running Postgres before every render, and one that already runs elsewhere —
+> on an `emptyDir`, as the chart had it before, or on another claim — stays there
+> until `storage.postgres.migrate` copies it over. The `DatabasePersistent`
+> condition says which: `OnClaim` (True) on its claim; `EmptyDir` or `OtherClaim`
+> (False) where it ran before; `Migrating` (False) while the copy runs; `Migrated`
+> (True) once the copy succeeded, as the Postgres switches; `MigrationFailed`
+> (False), with the reason, when the copy failed and the Postgres stays.
+> Writes made while it copies, until the switch, are not carried across — see
+> [the bundled Postgres](https://github.com/zaentrum/zaentrum-operator/blob/main/operator/README.md#the-bundled-postgres-keeps-its-data-specstoragepostgres)
+> in the operator's README. With `databases.mode: external` there is no claim,
+> no copy and no condition.
 
 ### `spec.network`
 
@@ -153,13 +205,13 @@ them unset.
 
 | Field | Type | Default | Meaning |
 |---|---|---|---|
-| `secrets.external` | bool | `false` | `true` → platform secrets are pre-created (e.g. by CI); the chart does not render them. `false` → bundled dev-default secrets. |
+| `secrets.external` | bool | `false` | `true` → the platform's Secrets are pre-created (e.g. by CI) and left alone: the operator makes, reads and reports none of them. `false` → the operator generates each Secret the platform needs once, from `crypto/rand`, owns it and never rotates it — `zaentrum-db`, `zaentrum-stream-signing` and, with bundled identity, `zaentrum-keycloak`, `zaentrum-keycloak-admin` (the first administrator's one-time password among them) and `zaentrum-demo-user`. |
 
 ### `spec.databases`
 
 | Field | Type | Default | Meaning |
 |---|---|---|---|
-| `databases.mode` | string `perApp` \| `single` | `perApp` | `perApp` gives each service its own database; `single` shares one. |
+| `databases.mode` | string `perApp` \| `single` \| `external` | `perApp` | `perApp` gives each service its own database; `single` shares one — both on the bundled Postgres, which keeps its data on the claim `storage.postgres` describes. `external` uses your own Postgres (`databases.external.host`, `.port`, `.sslmode`) and renders none. |
 | `databases.chino` | string | `chino` | chino database name. |
 | `databases.katalog` | string | `katalog` | katalog database name. |
 | `databases.keycloak` | string | `keycloak` | keycloak database name. |
@@ -175,14 +227,18 @@ them unset.
 
 | Field | Type | Default | Meaning |
 |---|---|---|---|
-| `update.mode` | enum `manual` \| `auto` | `manual` | `manual` never bumps `spec.version` on its own; `auto` lets the reconciler bump to the latest in-`channel` tag. |
+| `update.mode` | enum `manual` \| `auto` | `manual` | `manual` never bumps `spec.version` on its own; `auto` lets the reconciler bump to the latest in-`channel` tag — nothing to bump to while both channels are `latest`. |
 
 ### Status (read-only)
 
 `status.phase`, `status.currentVersion`, `status.availableUpdate`,
 `status.observedGeneration`, `status.conditions[]` (standard Kubernetes
-conditions), and `status.components[]` (`name`, `ready`, `image` per managed
-Deployment).
+conditions — among them `SecretsGenerated`, which says where the first
+administrator's one-time password is, or which Secrets still hold an earlier
+chart's values; `DatabasePersistent`, which says where the bundled Postgres
+keeps its data; and `RealmConfigured`, the last run of the realm Job that keeps
+the [sign-in redirects](#sign-in-redirects) in step), and `status.components[]`
+(`name`, `ready`, `image` per managed Deployment).
 
 ## Example CRs
 
@@ -203,6 +259,7 @@ spec:
   hostname: zaentrum.example.com      # the one public host — set to your real host
   identity:
     mode: bundled
+    issuerScheme: https             # TLS in front of the Ingress; plain http signs in on localhost only
     clientId: chino-web
     audience: chino
   features:
@@ -220,8 +277,33 @@ spec:
 
 Set `spec.hostname` to the public host you will reach Zaentrum at. In bundled
 mode the operator derives the OIDC issuer, the ingress/route host, and Keycloak's
-`KC_HOSTNAME` from that single name. When `status.phase` reaches `Ready`, open
-`https://<hostname>` and finish first-run setup at `/manage/setup`.
+`KC_HOSTNAME` from that single name. Serve that host over https: Keycloak marks
+its login cookies `Secure`, so over plain http only a `localhost` name can sign
+in, and the Android phone and TV apps refuse http. The Ingress carries no TLS
+section — terminate TLS in front of it, and see
+[split-horizon issuer resolution](prerequisites#split-horizon-issuer-resolution).
+When `status.phase` reaches `Ready`, open
+`https://<hostname>` and sign in as `admin` with the one-time password the operator
+generated for this install; Keycloak has you choose a new one at that first sign-in. The
+`SecretsGenerated` condition says where the password is, never what it is:
+
+```bash
+kubectl -n zaentrum get zaentrum zaentrum \
+  -o jsonpath='{.status.conditions[?(@.type=="SecretsGenerated")].message}'; echo
+kubectl -n zaentrum get secret zaentrum-keycloak-admin \
+  -o jsonpath='{.data.realm-admin-password}' | base64 -d; echo
+```
+
+An install made from an earlier chart keeps the values that chart shipped to every
+install. `SecretsGenerated` is then `False`, reason `PublishedDefaults`, and names each
+Secret and key; the operator replaces none of them, as each has to change where it is used
+first — see
+[the platform's Secrets](https://github.com/zaentrum/zaentrum-operator/blob/main/operator/README.md#the-platforms-secrets)
+in the operator's README. There is no setup wizard; the rest of the first run is a TMDB key
+and your library — see [self-hosting.md](self-hosting#first-run). Further accounts are
+made in Keycloak's admin console, which is not on the public host unless
+`identity.exposeAdminConsole` publishes it: a port-forward reaches it, as the master
+realm's bootstrap admin — see [the admin console](self-hosting#the-admin-console).
 
 ### Reference-demo profile
 
@@ -283,7 +365,8 @@ Jobs. See [reference-demo.md](reference-demo).
 
 For the operator's own auto-update loop (`spec.update.mode: auto` /
 `spec.channel`), the reconciler tracks the channel and surfaces the next tag on
-`status.availableUpdate` before rolling it.
+`status.availableUpdate` before rolling it — a no-op while both channels point at
+`latest`.
 
 ### Updating from the command line
 

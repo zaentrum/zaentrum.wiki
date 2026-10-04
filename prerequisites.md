@@ -8,8 +8,8 @@ The three topologies:
 
 | Topology | What it is | Guide |
 |---|---|---|
-| **Appliance** | One container — `docker run --privileged ghcr.io/zaentrum/appliance:latest` boots an in-process single-node k3s that auto-applies `deploy/base`. Zero-clone. | [self-hosting.md](self-hosting#a-one-command-appliance) |
-| **Self-host on k8s** | Install the operator once, then apply a `Zaentrum` CR; or `helm install` the chart (`operator/platform/chart`) directly. Non-k8s `deploy/k3s` (`up.sh`) and `deploy/compose` (docker-compose + Caddy) profiles also exist. | [self-hosting.md](self-hosting), [operator.md](operator) |
+| **Appliance** | One container — `docker run --privileged -p 80:80 ghcr.io/zaentrum/appliance:latest` boots an in-process single-node k3s that installs the operator, which brings up the platform from a baked-in `Zaentrum` resource. linux/amd64. Zero-clone. | [self-hosting.md](self-hosting#a-one-command-appliance) |
+| **Self-host on k8s** | Install the operator once, then apply a `Zaentrum` CR; or `helm install` the chart (`operator/platform/chart`) directly. The `deploy/k3s` (`up.sh`) and `deploy/compose` profiles in the operator repo are **not supported today**. | [self-hosting.md](self-hosting), [operator.md](operator) |
 | **Reference demo** | The public demo at `https://zaentrum.demo.nalet.cloud` on an OKD cluster, deployed by CI from a deploy-only repo. | [reference-demo.md](reference-demo) |
 
 ## At a glance
@@ -18,11 +18,12 @@ The three topologies:
 |---|:---:|:---:|:---:|
 | Container runtime (Docker/Podman) | required | — | — |
 | A Kubernetes / OKD cluster | bundled (k3s) | required | required (OKD) |
-| Media library storage (NFS or a StorageClass) | container disk | required | NFS (`<nfs-server>:/media-demo`) |
-| Node-local storage for the bundled Kafka PV (topic persistence) | optional | optional | required |
-| GPU node + matching Nvidia driver (`features.gpu`) | optional | optional (if pipeline) | required (pipeline) |
-| Public DNS + TLS for the hostname | LAN/`*.localhost` | required | OKD edge TLS |
-| Split-horizon issuer resolution (in-cluster) | auto (CoreDNS rewrite) | required if HTTPS | `network.issuerHostAliasIP` |
+| Media library storage (NFS or a StorageClass) | the container's volume (lost on replacement) | required | NFS (`<nfs-server>:/media-demo`) |
+| A claim for the bundled Postgres (a StorageClass, or a pre-bound PV) | the container's volume (lost on replacement) | required, unless `databases.mode: external` | — (its Postgres still runs on an `emptyDir`) |
+| Node-local storage for the bundled Kafka PV (topic persistence) | — | optional | required |
+| GPU node + matching Nvidia driver (`features.gpu`) | not supported | optional (if pipeline) | required (pipeline) |
+| Public DNS + TLS for the hostname (sign-in needs https on any name but `localhost`) | none — `zaentrum.localhost`, this machine only | required | OKD edge TLS |
+| Split-horizon issuer resolution (in-cluster) | auto (CoreDNS rewrite) | required with HTTPS | `network.issuerHostAliasIP` |
 | Egress to `ghcr.io` | required | required | required |
 | Egress to TMDB (metadata enrichment) | if enriching | if enriching | required |
 | Egress to seed content hosts | — | — | required |
@@ -37,30 +38,43 @@ map 1:1 onto the CR spec — the field names below are those shared keys.
 
 ## Appliance
 
-The appliance needs **almost nothing**. It ships a full single-node k3s in-process along with the web
-app, admin UI, catalog, streaming, and bundled Postgres, Valkey, and Kafka.
+The appliance needs **almost nothing**. It ships a full single-node k3s in-process and the operator,
+which brings up the portal, the web app, the catalog, streaming, and bundled Keycloak, Postgres,
+Valkey, and Kafka.
 
-- **A container runtime** that can run a privileged container — Docker or Podman.
+- **A container runtime** that can run a privileged container — Docker or Podman — on a
+  **linux/amd64** host (no arm64 image is published yet), with **host port 80** free: the platform's
+  ingress and sign-in are bound to `http://zaentrum.localhost` on port 80.
 
   ```bash
-  docker run -d --privileged -p 80:80 --name zaentrum ghcr.io/zaentrum/appliance:latest
+  docker run -d --privileged --restart unless-stopped -p 80:80 --name zaentrum \
+    ghcr.io/zaentrum/appliance:latest
   open http://zaentrum.localhost
   ```
 
-- **Network egress to `ghcr.io`** to pull the appliance image.
-- **A host you can reach it by.** `http://zaentrum.localhost` resolves to `127.0.0.1` in modern
-  browsers with no `/etc/hosts` edit, and the issuer host matches the host you reach it at. To reach
-  it by another name, align the issuer host per [self-hosting.md](self-hosting).
+- **Network egress to `ghcr.io`** to pull the appliance image, and on first boot every platform image.
+- **The machine it runs on.** `http://zaentrum.localhost` resolves to `127.0.0.1` in modern
+  browsers with no `/etc/hosts` edit, and it is the one address the appliance answers and signs in
+  at. Phones, TVs and other computers need https, which the appliance does not serve: over plain
+  http only a `localhost` name can sign in (see
+  [self-hosting.md](self-hosting#a-one-command-appliance)).
 
 Optional:
 
-- **Storage** — media lives on the container's disk by default; mount a volume for a persistent library.
-- **Egress to TMDB** if you want metadata enrichment (see [Network egress](#network-egress)).
-- **A GPU** for hardware transcoding — the appliance runs software ffmpeg otherwise. See [GPU](#gpu-nvenc).
+- **Egress to TMDB, and a TMDB key of your own,** if you want metadata enrichment — the published
+  images carry no key (see [Network egress](#network-egress)).
 
-Split-horizon issuer resolution and DNS/TLS are handled for you: the all-in-one wires a CoreDNS rewrite
-(driven by the `STUBE_ISSUER_HOST` env) so the in-cluster validators resolve the issuer host to the
-bundled Keycloak.
+Not used by the appliance:
+
+- **Storage of your own.** The library and the bundled Postgres's databases live on claims in
+  the container's own volume, for as long as the container does — see
+  [persistence](self-hosting#persistence).
+- **A GPU.** The appliance transcodes in software; hardware transcoding (`features.gpu`) needs a
+  cluster with a GPU node — see [GPU](#gpu-nvenc).
+
+Split-horizon issuer resolution is handled for you: the all-in-one wires a CoreDNS rewrite (driven by
+the `STUBE_ISSUER_HOST` env) so pods resolve the issuer host to the appliance's own ingress, as the
+browser does. There is no TLS.
 
 ---
 
@@ -70,9 +84,12 @@ You bring the cluster and its supporting infrastructure; the operator renders th
 
 ### A cluster
 
-- A **Kubernetes or OKD cluster** you can create a namespace and a `Zaentrum` CR in. For the operator
-  install path you also need OLM (the operator ships as an OLM bundle) — see [operator.md](operator).
-  Non-k8s profiles (`deploy/k3s/up.sh`, `deploy/compose`) exist if you don't run k8s.
+- A **Kubernetes or OKD cluster** you can create a namespace and a `Zaentrum` CR in, and a
+  cluster-admin once, to install the operator from its pinned install manifest — no OLM needed (see
+  [operator.md](operator#install)). Where OLM runs (OpenShift), the operator's OLM bundle is the
+  alternative. Without Kubernetes, run the [appliance](#appliance): the `deploy/k3s/up.sh` and
+  `deploy/compose` profiles are not supported today (see
+  [self-hosting.md](self-hosting#d-k3s-and-compose-profiles)).
 
 ### Storage
 
@@ -84,6 +101,13 @@ You bring the cluster and its supporting infrastructure; the operator renders th
 
   > Trap: never mount the **same** NFS export twice in one pod — it hangs the kubelet. Use a single
   > parent-mount at `/var/lib/katalog`. See [troubleshooting.md](troubleshooting).
+
+- **A claim for the bundled Postgres.** A new install keeps its databases on a `postgres-data`
+  claim: `ReadWriteOnce`, `storage.postgres.size` (default `10Gi`), from
+  `storage.postgres.className`, else `storage.className`, else the cluster's default
+  StorageClass. Where nothing provisions one, bind a PersistentVolume to a claim of your own and
+  name it in `storage.postgres.claimName`. With `databases.mode: external` there is none (see
+  [self-hosting.md](self-hosting#b-self-host-with-the-operator)).
 
 - **Node-local storage for the bundled Kafka PV (optional but recommended).** The bundled broker's log
   dir is an `emptyDir` by default, so **topics and consumer offsets are lost on a broker restart**. To
@@ -108,6 +132,12 @@ the ffmpeg-nvenc ↔ driver version coupling applies to you.
 
 - A **public hostname** (`hostname`) that both the browser and in-cluster validation use as the OIDC
   issuer host. Point DNS at your ingress/router and terminate TLS there.
+- **TLS is not optional** for any hostname but a `localhost` name. Keycloak marks its login cookies
+  `Secure` (`SameSite=None`), and a browser stores and sends those over https only, or to `localhost`
+  — over plain http, sign-in fails with "Cookie not found". The Android phone and TV apps refuse plain
+  http and trust public certificate authorities only, so give them a certificate from one. The
+  chart's `Ingress` has no TLS section: terminate TLS at your ingress controller (its default
+  certificate) or a proxy in front of it, and set `identity.issuerScheme: https`.
 - Set `routing.provisionIngress: true` for a plain-k8s `Ingress` (single-origin paths), or
   `routing.provisionRoutes: true` on OpenShift.
 - If you terminate TLS at the edge (`identity.issuerScheme: https`), you need **split-horizon issuer
@@ -252,14 +282,15 @@ has to resolve to the ingress/router **from inside the cluster**:
 - **Self-host / demo**: set `network.issuerHostAliasIP` to the ingress/router IP. The operator adds
   `hostAliases` (that IP → `hostname`) to the OIDC validators so in-cluster validation reaches the public
   issuer.
-- **Appliance**: handled automatically by a CoreDNS rewrite to the Keycloak Service.
+- **Appliance**: handled automatically — a CoreDNS rewrite resolves the issuer host to the
+  appliance's own ingress, which a browser on the machine reaches at `127.0.0.1`.
 
 ### Network egress
 
 | Destination | Why | Who needs it |
 |---|---|---|
 | `ghcr.io` | Pull every `ghcr.io/zaentrum/*` image. | all topologies |
-| TMDB (`api.themoviedb.org`) | Metadata enrichment — `katalog-manager-api` reads `TMDB_API_KEY` from the `katalog-tmdb` secret. | any topology that enriches |
+| TMDB (`api.themoviedb.org`) | Metadata enrichment — with your own key: the **TMDB api key** setting in Catalog Management, or `TMDB_API_KEY` from the optional `katalog-tmdb` secret. The published images carry none. | any topology that enriches |
 | `download.blender.org`, `upload.wikimedia.org`, `archive.org` | The demo seed Job pulls Creative-Commons / public-domain movies. | reference demo |
 
 ---

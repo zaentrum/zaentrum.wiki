@@ -18,6 +18,8 @@ operations against a running install; the reference demo details are in
 | 5 | In-cluster login / OIDC issuer errors | Split-horizon DNS: public issuer host not resolvable from inside the cluster |
 | 6 | A fresh scan's first item never advances / topics gone after a Kafka restart | Bundled Kafka on `emptyDir` lost its topics |
 | 7 | Admin login demands a password change | Fresh Keycloak realm import forces `UPDATE_PASSWORD` |
+| 8 | Sign-in fails with "Cookie not found" from a phone, a TV or another computer | Plain http on a name other than `localhost`: Keycloak's login cookies are `Secure` |
+| 9 | Keycloak's admin console answers 404 on the public host | The admin console is not published there unless `identity.exposeAdminConsole` |
 
 ---
 
@@ -241,16 +243,89 @@ the node, and the `<node>` the broker is pinned to).
 
 ## 7. Admin login demands a password change
 
-**Symptom** — logging into the bundled Keycloak admin (realm `zaentrum`) on a
-fresh deploy immediately forces a password change (`UPDATE_PASSWORD` required
-action) instead of signing you in.
+**Symptom** — signing in as `admin` (realm `zaentrum`) on a fresh install
+immediately asks for a new password (`UPDATE_PASSWORD` required action) instead
+of signing you in.
 
 **Cause** — this is a **fresh realm import**, not an error. On first import the
-realm seeds the admin with a temporary password and the `UPDATE_PASSWORD`
+realm seeds `admin` with a temporary, one-time password and the `UPDATE_PASSWORD`
 required action. Existing realms are **not** re-imported, so this only happens on
 a genuinely fresh identity store.
 
-**Fix** — complete the forced password change with the seeded credentials, then
-sign in normally. The initial admin password comes from the demo's
-`zaentrum-keycloak-admin` secret (`DEMO_KC_ADMIN_PW` / `DEMO_REALM_ADMIN_PW` CI
-variables). Nothing needs to be "repaired" — it is expected first-login behavior.
+**Fix** — sign in with the one-time password, choose your own, then sign in
+normally. Unless `secrets.external` is set, the operator generated the one-time
+password for this install and keeps it in Secret `zaentrum-keycloak-admin`, key
+`realm-admin-password` ([first run](self-hosting#first-run)):
+
+```bash
+kubectl -n <namespace> get secret zaentrum-keycloak-admin \
+  -o jsonpath='{.data.realm-admin-password}' | base64 -d; echo
+# on the appliance:
+docker exec zaentrum kubectl -n zaentrum get secret zaentrum-keycloak-admin \
+  -o jsonpath='{.data.realm-admin-password}' | base64 -d; echo
+```
+
+The CR's `SecretsGenerated` condition names the same Secret. On an install made
+from an earlier chart it is `False`, reason `PublishedDefaults`: its Secrets still
+hold the values that chart shipped to every install, and each has to change where
+it is used first — see
+[the platform's Secrets](https://github.com/zaentrum/zaentrum-operator/blob/main/operator/README.md#the-platforms-secrets)
+in the operator's README. On the demo the Secret is CI-created
+(`DEMO_KC_ADMIN_PW` / `DEMO_REALM_ADMIN_PW` CI variables). Nothing needs to be
+"repaired" — it is expected first-login behavior.
+
+---
+
+## 8. Sign-in fails over plain http: "Cookie not found"
+
+**Symptom** — the platform's pages load, but signing in does not: Keycloak answers the
+login form with
+
+```
+Cookie not found. Please make sure cookies are enabled in your browser.
+```
+
+or the form keeps coming back. It happens from a phone, a TV or another computer — over
+`http://<lan-ip>`, `http://<name>.local` or any other plain-http name — and never on the
+machine that reaches the platform as `http://zaentrum.localhost`. The Android phone and TV
+apps fail earlier: they refuse to connect over plain http at all.
+
+**Cause** — Keycloak sets its login session's cookies (`AUTH_SESSION_ID`, `KC_RESTART`)
+`Secure; SameSite=None`, over plain http too. A browser stores and sends a `Secure` cookie
+only over https, or to a `localhost` name, which counts as a secure context. Anywhere else
+the cookie never comes back with the form, and Keycloak has lost the login session.
+
+**Fix** — serve the platform over https, with a certificate the devices trust (the Android
+apps accept public certificate authorities only): terminate TLS in front of the ingress, set
+`identity.issuerScheme: https`, and resolve the issuer in-cluster with
+`network.issuerHostAliasIP` ([trap 5](#5-in-cluster-login--oidc-issuer-errors)). See
+[self-hosting.md](self-hosting#b-self-host-with-the-operator). The appliance serves plain
+http only, so sign in to it on the machine it runs on.
+
+---
+
+## 9. Keycloak's admin console answers 404
+
+**Symptom** — `https://<hostname>/auth/admin/`, or the realm's console at
+`/auth/admin/zaentrum/console/`, answers 404 instead of Keycloak's admin console, while
+signing in to the platform works.
+
+**Cause** — the admin console and the admin API are not published on the public host by
+default. The Ingress and the Routes send Keycloak only what people sign in through,
+`/auth/realms` and `/auth/resources`; every other path falls to the portal, which has no
+such page.
+
+**Fix** — reach the console through a port-forward, on local port 8080, as the master
+realm's bootstrap admin (Secret `zaentrum-keycloak-admin`, keys `username` and `password`),
+then switch to the realm `zaentrum`:
+
+```bash
+kubectl -n <namespace> port-forward svc/keycloak 8080:80
+open http://localhost:8080/auth/admin/
+```
+
+On the appliance the port-forward runs inside the container, which needs
+`-p 127.0.0.1:8080:8080` when it starts — see
+[the admin console](self-hosting#the-admin-console). Or publish the console with
+`identity.exposeAdminConsole: true` on the CR, knowing that it then answers anyone who can
+reach the public host.
