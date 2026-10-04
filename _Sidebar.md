@@ -9,6 +9,7 @@
 - [Reference demo](reference-demo)
 - [Updating](updating)
 - [Updating the operator](updating-the-operator)
+- [Releases](releases)
 - [Troubleshooting](troubleshooting)
 
 **Extend it**
