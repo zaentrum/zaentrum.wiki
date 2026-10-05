@@ -15,6 +15,7 @@
 **Extend it**
 - [Addons — overview](extending)
 - [UI slots](extending-slots)
+- [Notices](extending-notices)
 - [Hosted consoles](extending-console)
 - [Catalog ingest](extending-ingest)
 - [Event bus](extending-events)
