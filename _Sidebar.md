@@ -18,6 +18,7 @@
 - [Notices](extending-notices)
 - [Hosted consoles](extending-console)
 - [Catalog ingest](extending-ingest)
+- [Extras](extending-extras)
 - [Event bus](extending-events)
 - [Addon identity](extending-identity)
 - [Installing addons](extending-installing)
