@@ -26,6 +26,7 @@ single `Zaentrum` custom resource. Chart values map 1:1 onto the CR spec.
 | **Extend it with an addon** (or write one) | [Extending zaentrum](extending) |
 | **Understand how it fits together** | [Architecture](architecture) · [Decision records](adr) |
 | **Understand how the library is kept on storage** (manifest, metadata, versions) | [The library format](library) |
+| **See how the chino apps behave** (title actions, playback, subtitles, downloads, casting, words) | [The chino apps](chino) |
 
 Start with [Prerequisites](prerequisites) regardless of path.
 

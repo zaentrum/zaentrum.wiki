@@ -34,6 +34,15 @@
 - [Migrating a library](library-migrating)
 - [Database first, storage as the record](library-record)
 
+**The chino apps**
+- [Overview](chino)
+- [Title actions](chino-title-actions)
+- [Playback](chino-playback)
+- [Subtitles](chino-subtitles)
+- [Downloads and offline](chino-downloads)
+- [Casting](chino-casting)
+- [Words](chino-words)
+
 **Understand it**
 - [Architecture](architecture)
 - [Decision records (ADRs)](adr)
