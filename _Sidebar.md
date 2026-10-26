@@ -34,6 +34,11 @@
 - [Migrating a library](library-migrating)
 - [Database first, storage as the record](library-record)
 
+**The portal**
+- [Overview](portal)
+- [Home page](portal-home)
+- [Settings and setup](portal-settings)
+
 **The chino apps**
 - [Overview](chino)
 - [Title actions](chino-title-actions)
