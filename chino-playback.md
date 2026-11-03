@@ -61,6 +61,47 @@ re-encode at the original's size is named by its step like any other.
 
 ![The quality, audio and speed menus, each with its picked row in blue](chino/img/player-menus.png)
 
+## The picture
+
+The player shows a title's picture, not its frame. Many files keep a whole 16:9
+frame with the picture inside it and black bars baked in: above and below a
+2.39:1 film, at the sides of a 4:3 show. On a screen of another shape the
+picture would float in black on all four sides. The server says where the
+picture is: the play info's `pictureArea`, the part of the frame the picture
+takes over the whole title, as fractions of the frame's width and height, so
+the same for every quality. It leaves it out where it doesn't know, or where
+the picture is the whole frame.
+
+- **Fit**, unless the person zooms: the picture as large as the screen allows,
+  in its middle. The bars are cropped where they would show; the picture
+  never is. Without a `pictureArea`, the whole frame fits, as before.
+- **The camera's cutout**: held sideways, a phone's cutout or notch takes a
+  band at one side. The fitted picture keeps out of a band as wide on both
+  sides, so it stays in the middle; only the sides count, so upright, with the
+  cutout over the bars at the top, the picture keeps its place. Fill covers
+  the band where the app draws there (Android 15 and later; the web where the
+  page reaches under the notch). The subtitles keep out of it either way.
+- **Fill**: the picture covers the whole screen, its edges cropped. Only on a
+  screen wider than tall, and only where it is larger than fit; upright, the
+  picture always fits. The web offers it only for a title with a
+  `pictureArea`; on Android a pinch fills any title.
+- **Zooming**: in the Android app, two fingers spread apart fill the screen
+  and brought together fit it again; the picture follows them and settles at
+  one or the other when they lift, and TalkBack has the same as an action on
+  the picture, “zoom to fill” or “zoom to fit”. On the web, the button “Zoom
+  to fill” beside fullscreen, shown only where fill changes the picture of a
+  title with a `pictureArea`. The iOS app and the TV fit the whole frame, as
+  before: on a 16:9 TV that is the same picture for a letterboxed or a
+  pillarboxed title, and a windowboxed one keeps its bars there.
+- **Remembered** on the device, for the titles it suits: a fill chosen on one
+  title starts the next one filled only where that title has a `pictureArea`
+  and fill crops at most a tenth of its picture's width and of its height - a
+  scope film on a phone held sideways or on a 21:9 screen. Any other title
+  starts fitted, and a fill chosen on it is for that title alone.
+
+Subtitles go with the picture ([the look](chino-subtitles#the-look)): nothing of
+them is ever cropped.
+
 ## When the quality changes by itself
 
 When playback has to step down, the player says what it did and why. {label}

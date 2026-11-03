@@ -27,7 +27,7 @@ its focus style. Their source is [img/mockups.html](./img/mockups.html), and
 | Page | What it covers |
 |---|---|
 | [Title actions](chino-title-actions) | Play, add to list, watched and liked: one size and one look everywhere |
-| [Playback](chino-playback) | Resume and play, a finished title, the quality notices, and what a page says when it couldn't load |
+| [Playback](chino-playback) | Resume and play, a finished title, the quality notices, the picture fitted and filled, and what a page says when it couldn't load |
 | [Subtitles](chino-subtitles) | How subtitles look, the menu, and what switches on by itself |
 | [Downloads and offline](chino-downloads) | Taking titles along on a phone or a tablet |
 | [Casting](chino-casting) | Watching on a TV from the phone |
